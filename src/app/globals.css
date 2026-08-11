@@ -1,0 +1,208 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #0b0a08;
+  --bg-elevated: #121110;
+  --bg-sunken: #070605;
+  --ink: #f3ede4;
+  --ink-dim: #a89e8f;
+  --ink-faint: #6b6459;
+  --amber: #f0a63d;
+  --amber-soft: #f0a63d33;
+  --walnut: #4a3626;
+  --line: #2a2621;
+  --line-soft: #1c1916;
+  --red: #c23b2f;
+  --red-soft: #c23b2f26;
+}
+
+/* Light-theme override: scope this class to a section to flip its
+   palette while everything outside it stays on the dark system. */
+.theme-light {
+  --bg: #f4eee3;
+  --bg-elevated: #ece3d1;
+  --bg-sunken: #e6dcc7;
+  --ink: #18140f;
+  --ink-dim: #55493a;
+  --ink-faint: #8a7c66;
+  --amber: #a8621b;
+  --amber-soft: #a8621b26;
+  --line: #ddd0b8;
+  --line-soft: #e6dcc7;
+  --red: #a8332a;
+  --red-soft: #a8332a1f;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-bg-elevated: var(--bg-elevated);
+  --color-bg-sunken: var(--bg-sunken);
+  --color-ink: var(--ink);
+  --color-ink-dim: var(--ink-dim);
+  --color-ink-faint: var(--ink-faint);
+  --color-amber: var(--amber);
+  --color-walnut: var(--walnut);
+  --color-line: var(--line);
+  --color-line-soft: var(--line-soft);
+  --color-red: var(--red);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--bg);
+  scrollbar-color: var(--ink-faint) var(--bg);
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans), Arial, Helvetica, sans-serif;
+  overflow-x: hidden;
+  letter-spacing: 0.005em;
+}
+
+::selection {
+  background: var(--amber);
+  color: #14110a;
+}
+
+/* Type roles ----------------------------------------------------------
+   One grotesk (Geist) carries every role. Hierarchy comes from size,
+   weight and tracking — not from switching families or adding italics. */
+
+.font-display {
+  font-family: var(--font-sans), Arial, Helvetica, sans-serif;
+  letter-spacing: -0.03em;
+  font-weight: 500;
+}
+
+.font-mono-label {
+  font-family: var(--font-sans), Arial, Helvetica, sans-serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-weight: 500;
+}
+
+.eyebrow {
+  font-family: var(--font-sans), Arial, Helvetica, sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--ink-faint);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6em;
+}
+
+.eyebrow::before {
+  content: "";
+  width: 14px;
+  height: 1px;
+  background: var(--amber);
+  display: inline-block;
+}
+
+p,
+.prose-copy {
+  line-height: 1.7;
+}
+
+.hairline {
+  background: linear-gradient(
+    to right,
+    transparent,
+    var(--line) 15%,
+    var(--line) 85%,
+    transparent
+  );
+  height: 1px;
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+.grain {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+  opacity: 0.035;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.reveal {
+  opacity: 0;
+  transform: translateY(40px);
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Numbered index marks used across bespoke sections -------------------- */
+.index-mark {
+  font-family: var(--font-sans), Arial, Helvetica, sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-faint);
+  letter-spacing: 0.02em;
+}
+
+/* Custom cursor --------------------------------------------------------- */
+html.custom-cursor-active,
+html.custom-cursor-active * {
+  cursor: none !important;
+}
+
+.cursor-dot,
+.cursor-ring {
+  position: fixed;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 200;
+  border-radius: 50%;
+  mix-blend-mode: difference;
+  opacity: 0;
+  /* Only opacity/color transition here; GSAP owns transform (x, y,
+     scale) so the two never fight over the same property. */
+  transition: opacity 0.3s ease, background-color 0.25s ease,
+    border-color 0.25s ease;
+}
+
+.cursor-dot {
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  background: #fff;
+}
+
+.cursor-ring {
+  width: 34px;
+  height: 34px;
+  margin: -17px 0 0 -17px;
+  border: 1px solid #fff;
+}
+
+html.custom-cursor-active .cursor-dot,
+html.custom-cursor-active .cursor-ring {
+  opacity: 1;
+}
+
+.cursor-ring--hover {
+  background: #fff;
+  border-color: transparent;
+}
