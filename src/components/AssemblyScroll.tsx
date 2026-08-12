@@ -16,27 +16,37 @@ const STAGES = [
   { at: 0.94, label: "Assembled. Ready to patch." },
 ];
 
+const FRAME_COUNT = 120;
+const frameSrc = (i: number) =>
+  `/media/assembly/f_${String(i + 1).padStart(3, "0")}.webp`;
+
+// Phones get every second frame: half the bytes and half the decoded
+// memory, on the devices least able to spare either. At 60 frames the
+// sequence is still smooth across the pinned scroll distance.
+const frameIndices = (narrow: boolean) => {
+  const step = narrow ? 2 : 1;
+  const list: number[] = [];
+  for (let i = 0; i < FRAME_COUNT; i += step) list.push(i);
+  return list;
+};
+
 export default function AssemblyScroll() {
   const sectionRef = useRef<HTMLDivElement | null>(null);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const barRef = useRef<HTMLDivElement | null>(null);
 
-  // Scroll progress is written here by ScrollTrigger and read by a
-  // requestAnimationFrame loop. Seeking a video is far more expensive
-  // than a scroll event fires, so writing `currentTime` directly inside
-  // onUpdate queues seeks faster than the decoder can retire them —
-  // which is exactly what makes a scrubbed video look glitchy. One seek
-  // per frame, targeting the latest known position, stays smooth.
+  // Scroll writes here; a rAF loop reads it and paints. Decoupling the
+  // two means scroll events never do image work directly.
   const progressRef = useRef(0);
-  const seekingRef = useRef(false);
+  const framesRef = useRef<HTMLImageElement[]>([]);
+  const decodedRef = useRef<boolean[]>([]);
+  const drawnFrameRef = useRef(-1);
 
   const [activeStage, setActiveStage] = useState(0);
   const [ready, setReady] = useState(false);
   const [shouldLoad, setShouldLoad] = useState(false);
 
-  // Start fetching well before the section arrives so it is buffered by
-  // the time it is scrolled into. A seek into an unbuffered region is
-  // the other half of the glitchiness.
+  // Begin preloading well before the section arrives.
   useEffect(() => {
     const section = sectionRef.current;
     if (!section) return;
@@ -55,9 +65,69 @@ export default function AssemblyScroll() {
     return () => observer.disconnect();
   }, []);
 
-  // Pin + scrub. Set up on mount regardless of video state, since this
-  // defines the section's height in the page; if it were deferred, every
-  // section below would sit at the wrong scroll offset until it ran.
+  // Preload the sequence. Scrubbing a <video> means asking the decoder to
+  // seek on every frame, which stutters and — when the browser coalesces
+  // seeks — can strand the picture entirely. A decoded image sequence has
+  // no decoder in the loop: each scroll position maps to exactly one
+  // already-loaded frame, so the result is deterministic and smooth.
+  useEffect(() => {
+    if (!shouldLoad) return;
+
+    let cancelled = false;
+    const indices = frameIndices(window.innerWidth < 768);
+    const images = indices.map((i) => {
+      const img = new Image();
+      img.src = frameSrc(i);
+      return img;
+    });
+
+    framesRef.current = images;
+    decodedRef.current = new Array(images.length).fill(false);
+
+    // Becoming visible must not depend on decode() resolving: browsers
+    // defer decoding in a backgrounded tab, and it is absent on older
+    // engines. Downloading the first frame is enough to start painting.
+    const firstFrameReady = new Promise<void>((resolve) => {
+      const first = images[0];
+      if (first.complete && first.naturalWidth) resolve();
+      else {
+        first.addEventListener("load", () => resolve(), { once: true });
+        first.addEventListener("error", () => resolve(), { once: true });
+      }
+    });
+    firstFrameReady.then(() => {
+      if (!cancelled) setReady(true);
+    });
+
+    // Downloading is not enough: browsers decode an image lazily, on the
+    // first draw. That first decode costs tens of milliseconds and lands
+    // squarely mid-scroll, which is what reads as stutter. Decoding up
+    // front — in order, so the opening frames are usable immediately —
+    // takes that work off the scroll path entirely.
+    (async () => {
+      for (let i = 0; i < images.length; i++) {
+        if (cancelled) return;
+        try {
+          await images[i].decode();
+          decodedRef.current[i] = true;
+        } catch {
+          // decode() rejects on a failed load, and is absent on older
+          // engines; fall back to whatever the element reports.
+          decodedRef.current[i] = images[i].complete && !!images[i].naturalWidth;
+        }
+        if (i === Math.min(11, images.length - 1) && !cancelled) setReady(true);
+      }
+      if (!cancelled) setReady(true);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [shouldLoad]);
+
+  // Pin + scrub. Registered on mount regardless of load state, because
+  // this defines the section's height — deferring it would put every
+  // section below at the wrong scroll offset.
   useEffect(() => {
     const section = sectionRef.current;
     if (!section) return;
@@ -75,7 +145,7 @@ export default function AssemblyScroll() {
         pin: true,
         pinSpacing: true,
         anticipatePin: 1,
-        scrub: 0.6,
+        scrub: 0.5,
         onUpdate: (self) => {
           progressRef.current = self.progress;
 
@@ -96,78 +166,77 @@ export default function AssemblyScroll() {
     return () => ctx.revert();
   }, []);
 
-  // Fetch the video once it is close, and only mark it ready once there
-  // is enough buffered to seek through without stalling.
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video || !shouldLoad) return;
-
-    const prefersReduced = window.matchMedia(
-      "(prefers-reduced-motion: reduce)"
-    ).matches;
-
-    const onReady = () => setReady(true);
-    video.addEventListener("loadeddata", onReady);
-    video.addEventListener("canplaythrough", onReady);
-    video.load();
-
-    if (prefersReduced) {
-      video.autoplay = true;
-      video.loop = true;
-      video.play().catch(() => {});
-    }
-
-    return () => {
-      video.removeEventListener("loadeddata", onReady);
-      video.removeEventListener("canplaythrough", onReady);
-    };
-  }, [shouldLoad]);
-
-  // One seek per animation frame, and never a second seek while the
-  // previous one is still resolving.
+  // Paint loop: size the canvas to the viewport and draw the frame for
+  // the current scroll position, cover-style. Only repaints when the
+  // frame index actually changes.
   useEffect(() => {
     if (!ready) return;
-    const video = videoRef.current;
-    if (!video) return;
-
-    const prefersReduced = window.matchMedia(
-      "(prefers-reduced-motion: reduce)"
-    ).matches;
-    if (prefersReduced) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const context = canvas.getContext("2d", { alpha: false });
+    if (!context) return;
 
     let frame = 0;
 
-    const onSeeked = () => {
-      seekingRef.current = false;
+    const resize = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(canvas.clientWidth * dpr);
+      canvas.height = Math.round(canvas.clientHeight * dpr);
+      drawnFrameRef.current = -1; // force a repaint at the new size
     };
-    video.addEventListener("seeked", onSeeked);
+
+    const draw = (index: number) => {
+      const img = framesRef.current[index];
+      if (!img || !img.complete || !img.naturalWidth) return false;
+
+      const cw = canvas.width;
+      const ch = canvas.height;
+      const scale = Math.max(cw / img.naturalWidth, ch / img.naturalHeight);
+      const w = img.naturalWidth * scale;
+      const h = img.naturalHeight * scale;
+
+      context.drawImage(img, (cw - w) / 2, (ch - h) / 2, w, h);
+      return true;
+    };
 
     const tick = () => {
       frame = requestAnimationFrame(tick);
 
-      const duration = video.duration;
-      if (!duration || Number.isNaN(duration)) return;
-      if (seekingRef.current) return;
+      const count = framesRef.current.length;
+      if (!count) return;
 
-      const target = progressRef.current * duration;
-      // Sub-frame differences are invisible but still cost a full seek.
-      if (Math.abs(target - video.currentTime) < 1 / 30) return;
+      const index = Math.min(
+        count - 1,
+        Math.max(0, Math.round(progressRef.current * (count - 1)))
+      );
+      if (index === drawnFrameRef.current) return;
 
-      seekingRef.current = true;
-      if (typeof video.fastSeek === "function") {
-        video.fastSeek(target);
-        // fastSeek does not reliably emit "seeked" in every engine.
-        seekingRef.current = false;
-      } else {
-        video.currentTime = target;
+      // Prefer the nearest earlier frame that is already decoded, so the
+      // common path never pays decode cost mid-scroll. If none is decoded
+      // yet, fall back to any downloaded frame — a one-off decode hitch
+      // beats showing nothing.
+      let candidate = index;
+      while (candidate >= 0 && !decodedRef.current[candidate]) candidate -= 1;
+      if (candidate < 0) {
+        candidate = index;
+        while (candidate >= 0) {
+          const img = framesRef.current[candidate];
+          if (img && img.complete && img.naturalWidth) break;
+          candidate -= 1;
+        }
       }
+      if (candidate < 0) return;
+
+      if (draw(candidate)) drawnFrameRef.current = index;
     };
 
+    resize();
+    window.addEventListener("resize", resize);
     frame = requestAnimationFrame(tick);
 
     return () => {
       cancelAnimationFrame(frame);
-      video.removeEventListener("seeked", onSeeked);
+      window.removeEventListener("resize", resize);
     };
   }, [ready]);
 
@@ -176,20 +245,13 @@ export default function AssemblyScroll() {
       ref={sectionRef}
       className="relative h-[100svh] overflow-hidden bg-bg-sunken border-t border-line"
     >
-      <div className="absolute inset-0 flex items-center justify-center">
-        <video
-          ref={videoRef}
-          className={`h-full w-full object-cover transition-opacity duration-700 ${
+      <div className="absolute inset-0">
+        <canvas
+          ref={canvasRef}
+          className={`h-full w-full block transition-opacity duration-700 ${
             ready ? "opacity-100" : "opacity-0"
           }`}
-          muted
-          playsInline
-          preload="auto"
-        >
-          {shouldLoad && (
-            <source src="/media/assembly.mp4" type="video/mp4" />
-          )}
-        </video>
+        />
         <div className="absolute inset-0 bg-gradient-to-t from-bg-sunken via-transparent to-bg-sunken/60" />
         <div className="absolute inset-0 bg-gradient-to-r from-bg-sunken/70 via-transparent to-bg-sunken/40" />
       </div>
