@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import Image from "./ProductImage";
 import { useReveal } from "./useReveal";
 
 export default function Finishes() {
@@ -18,7 +18,7 @@ export default function Finishes() {
 
         <div ref={ref} className="rounded-2xl overflow-hidden border border-line">
           <Image
-            src="/media/product/color-variants.png"
+            src="/media/product/color-variants.jpg"
             alt="PATCH in brushed aluminum and matte black finishes"
             width={1536}
             height={1024}

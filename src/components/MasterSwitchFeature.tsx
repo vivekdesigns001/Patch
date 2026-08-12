@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import Image from "./ProductImage";
 import { useReveal } from "./useReveal";
 
 const CHIPS = ["Wi-Fi — off", "Bluetooth — off", "Cloud sync — off"];
@@ -41,7 +41,7 @@ export default function MasterSwitchFeature() {
           <div className="absolute -inset-8 -z-10 rounded-full blur-[90px] bg-red/[0.08]" />
           <div className="rounded-2xl overflow-hidden border border-line shadow-[0_30px_80px_-30px_rgba(24,20,15,0.25)]">
             <Image
-              src="/media/product/master-switch.png"
+              src="/media/product/master-switch.jpg"
               alt="Close-up of the red master kill switch on the PATCH panel"
               width={1536}
               height={1024}

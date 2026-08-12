@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import Image from "./ProductImage";
 import { useReveal } from "./useReveal";
 
 const READOUT = [
@@ -34,7 +34,7 @@ export default function DisplayFeature() {
         <div ref={imgRef} className="w-[220px] md:w-[260px] mx-auto">
           <div className="rounded-xl overflow-hidden border border-line bg-bg-elevated">
             <Image
-              src="/media/product/pixel-display.png"
+              src="/media/product/pixel-display.jpg"
               alt="Close-up of the pixel-matrix display on the PATCH panel"
               width={800}
               height={800}

@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import Image from "./ProductImage";
 import { useReveal } from "./useReveal";
 
 const STATS = [
@@ -41,7 +41,7 @@ export default function ModularFeature() {
           className="rounded-2xl overflow-hidden border border-line"
         >
           <Image
-            src="/media/product/modular.png"
+            src="/media/product/modular.jpg"
             alt="Three modular PATCH panel blocks connected together on a desk"
             width={1536}
             height={1024}

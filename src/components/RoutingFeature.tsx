@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import Image from "./ProductImage";
 import { useEffect, useRef } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
@@ -64,7 +64,7 @@ export default function RoutingFeature() {
     >
       <div ref={bgRef} className="absolute inset-0">
         <Image
-          src="/media/product/patch-cable.png"
+          src="/media/product/patch-cable.jpg"
           alt="Patch cables connected to jack ports on the PATCH panel"
           fill
           className="object-cover"

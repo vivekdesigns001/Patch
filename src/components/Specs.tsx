@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import Image from "./ProductImage";
 import { useReveal } from "./useReveal";
 
 const SPECS: [string, string][] = [
@@ -43,7 +43,7 @@ export default function Specs() {
           className="rounded-2xl overflow-hidden border border-line mb-14 md:mb-20"
         >
           <Image
-            src="/media/product/top-down.png"
+            src="/media/product/top-down.jpg"
             alt="PATCH switchboard, top-down view"
             width={1536}
             height={1024}

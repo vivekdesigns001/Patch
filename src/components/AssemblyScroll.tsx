@@ -22,7 +22,35 @@ export default function AssemblyScroll() {
   const barRef = useRef<HTMLDivElement | null>(null);
   const [activeStage, setActiveStage] = useState(0);
   const [ready, setReady] = useState(false);
+  const [shouldLoad, setShouldLoad] = useState(false);
 
+  // This section sits well down the page — don't make every visitor's
+  // first load pay for a 2.5MB video download. Start fetching it only
+  // once the section is getting close, not the moment the page opens.
+  // This is independent of the pin/scrub setup below: the scroll
+  // geometry has to exist immediately (before the section is anywhere
+  // near the viewport), or every section after it renders at the wrong
+  // scroll offset.
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (!section) return;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setShouldLoad(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "150% 0px" }
+    );
+    observer.observe(section);
+
+    return () => observer.disconnect();
+  }, []);
+
+  // Pin + scroll-scrub: must be set up on mount regardless of video
+  // load state, since it defines this section's height in the page.
   useEffect(() => {
     const section = sectionRef.current;
     const video = videoRef.current;
@@ -32,16 +60,7 @@ export default function AssemblyScroll() {
       "(prefers-reduced-motion: reduce)"
     ).matches;
 
-    const onLoaded = () => setReady(true);
-    video.addEventListener("loadedmetadata", onLoaded);
-    video.load();
-
-    if (prefersReduced) {
-      video.autoplay = true;
-      video.loop = true;
-      video.play().catch(() => {});
-      return () => video.removeEventListener("loadedmetadata", onLoaded);
-    }
+    if (prefersReduced) return;
 
     const ctx = gsap.context(() => {
       const st = ScrollTrigger.create({
@@ -69,11 +88,31 @@ export default function AssemblyScroll() {
       return () => st.kill();
     }, section);
 
-    return () => {
-      video.removeEventListener("loadedmetadata", onLoaded);
-      ctx.revert();
-    };
+    return () => ctx.revert();
   }, []);
+
+  // Actually start fetching + (for reduced-motion) playing the video
+  // once shouldLoad flips true.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !shouldLoad) return;
+
+    const prefersReduced = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+
+    const onLoaded = () => setReady(true);
+    video.addEventListener("loadedmetadata", onLoaded);
+    video.load();
+
+    if (prefersReduced) {
+      video.autoplay = true;
+      video.loop = true;
+      video.play().catch(() => {});
+    }
+
+    return () => video.removeEventListener("loadedmetadata", onLoaded);
+  }, [shouldLoad]);
 
   return (
     <section
@@ -88,9 +127,11 @@ export default function AssemblyScroll() {
           }`}
           muted
           playsInline
-          preload="auto"
+          preload="none"
         >
-          <source src="/media/assembly.mp4" type="video/mp4" />
+          {shouldLoad && (
+            <source src="/media/assembly.mp4" type="video/mp4" />
+          )}
         </video>
         <div className="absolute inset-0 bg-gradient-to-t from-bg-sunken via-transparent to-bg-sunken/60" />
         <div className="absolute inset-0 bg-gradient-to-r from-bg-sunken/70 via-transparent to-bg-sunken/40" />

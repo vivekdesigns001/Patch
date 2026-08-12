@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import Image from "./ProductImage";
 import { useEffect, useRef } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
@@ -96,7 +96,7 @@ export default function TactileFeature() {
             className="relative rounded-2xl overflow-hidden border border-line bg-bg-elevated shadow-[0_40px_100px_-30px_rgba(0,0,0,0.6)]"
           >
             <Image
-              src="/media/product/switch-macro.png"
+              src="/media/product/switch-macro.jpg"
               alt="Close-up of a single toggle switch on the PATCH panel"
               width={1536}
               height={1024}

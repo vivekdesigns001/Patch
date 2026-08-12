@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import Image from "./ProductImage";
 import { useReveal } from "./useReveal";
 
 export default function Buy() {
@@ -14,7 +14,7 @@ export default function Buy() {
       <div className="max-w-[1400px] mx-auto px-6 md:px-10 grid grid-cols-1 md:grid-cols-2 gap-14 items-center">
         <div ref={imgRef} className="rounded-2xl overflow-hidden border border-line">
           <Image
-            src="/media/product/packaging.png"
+            src="/media/product/packaging.jpg"
             alt="PATCH unboxed, with patch cable and quick start guide"
             width={1536}
             height={1024}

@@ -58,6 +58,12 @@ html {
   scrollbar-color: var(--ink-faint) var(--bg);
 }
 
+html.preloading,
+html.preloading body {
+  overflow: hidden;
+  height: 100%;
+}
+
 body {
   background: var(--bg);
   color: var(--ink);
