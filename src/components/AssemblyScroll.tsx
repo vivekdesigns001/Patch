@@ -20,17 +20,23 @@ export default function AssemblyScroll() {
   const sectionRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const barRef = useRef<HTMLDivElement | null>(null);
+
+  // Scroll progress is written here by ScrollTrigger and read by a
+  // requestAnimationFrame loop. Seeking a video is far more expensive
+  // than a scroll event fires, so writing `currentTime` directly inside
+  // onUpdate queues seeks faster than the decoder can retire them —
+  // which is exactly what makes a scrubbed video look glitchy. One seek
+  // per frame, targeting the latest known position, stays smooth.
+  const progressRef = useRef(0);
+  const seekingRef = useRef(false);
+
   const [activeStage, setActiveStage] = useState(0);
   const [ready, setReady] = useState(false);
   const [shouldLoad, setShouldLoad] = useState(false);
 
-  // This section sits well down the page — don't make every visitor's
-  // first load pay for a 2.5MB video download. Start fetching it only
-  // once the section is getting close, not the moment the page opens.
-  // This is independent of the pin/scrub setup below: the scroll
-  // geometry has to exist immediately (before the section is anywhere
-  // near the viewport), or every section after it renders at the wrong
-  // scroll offset.
+  // Start fetching well before the section arrives so it is buffered by
+  // the time it is scrolled into. A seek into an unbuffered region is
+  // the other half of the glitchiness.
   useEffect(() => {
     const section = sectionRef.current;
     if (!section) return;
@@ -42,24 +48,23 @@ export default function AssemblyScroll() {
           observer.disconnect();
         }
       },
-      { rootMargin: "150% 0px" }
+      { rootMargin: "400% 0px" }
     );
     observer.observe(section);
 
     return () => observer.disconnect();
   }, []);
 
-  // Pin + scroll-scrub: must be set up on mount regardless of video
-  // load state, since it defines this section's height in the page.
+  // Pin + scrub. Set up on mount regardless of video state, since this
+  // defines the section's height in the page; if it were deferred, every
+  // section below would sit at the wrong scroll offset until it ran.
   useEffect(() => {
     const section = sectionRef.current;
-    const video = videoRef.current;
-    if (!section || !video) return;
+    if (!section) return;
 
     const prefersReduced = window.matchMedia(
       "(prefers-reduced-motion: reduce)"
     ).matches;
-
     if (prefersReduced) return;
 
     const ctx = gsap.context(() => {
@@ -68,12 +73,12 @@ export default function AssemblyScroll() {
         start: "top top",
         end: "+=280%",
         pin: true,
-        scrub: 0.4,
+        pinSpacing: true,
+        anticipatePin: 1,
+        scrub: 0.6,
         onUpdate: (self) => {
-          const duration = video.duration;
-          if (duration && !Number.isNaN(duration)) {
-            video.currentTime = self.progress * duration;
-          }
+          progressRef.current = self.progress;
+
           if (barRef.current) {
             barRef.current.style.transform = `scaleX(${self.progress})`;
           }
@@ -91,8 +96,8 @@ export default function AssemblyScroll() {
     return () => ctx.revert();
   }, []);
 
-  // Actually start fetching + (for reduced-motion) playing the video
-  // once shouldLoad flips true.
+  // Fetch the video once it is close, and only mark it ready once there
+  // is enough buffered to seek through without stalling.
   useEffect(() => {
     const video = videoRef.current;
     if (!video || !shouldLoad) return;
@@ -101,8 +106,9 @@ export default function AssemblyScroll() {
       "(prefers-reduced-motion: reduce)"
     ).matches;
 
-    const onLoaded = () => setReady(true);
-    video.addEventListener("loadedmetadata", onLoaded);
+    const onReady = () => setReady(true);
+    video.addEventListener("loadeddata", onReady);
+    video.addEventListener("canplaythrough", onReady);
     video.load();
 
     if (prefersReduced) {
@@ -111,8 +117,59 @@ export default function AssemblyScroll() {
       video.play().catch(() => {});
     }
 
-    return () => video.removeEventListener("loadedmetadata", onLoaded);
+    return () => {
+      video.removeEventListener("loadeddata", onReady);
+      video.removeEventListener("canplaythrough", onReady);
+    };
   }, [shouldLoad]);
+
+  // One seek per animation frame, and never a second seek while the
+  // previous one is still resolving.
+  useEffect(() => {
+    if (!ready) return;
+    const video = videoRef.current;
+    if (!video) return;
+
+    const prefersReduced = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    if (prefersReduced) return;
+
+    let frame = 0;
+
+    const onSeeked = () => {
+      seekingRef.current = false;
+    };
+    video.addEventListener("seeked", onSeeked);
+
+    const tick = () => {
+      frame = requestAnimationFrame(tick);
+
+      const duration = video.duration;
+      if (!duration || Number.isNaN(duration)) return;
+      if (seekingRef.current) return;
+
+      const target = progressRef.current * duration;
+      // Sub-frame differences are invisible but still cost a full seek.
+      if (Math.abs(target - video.currentTime) < 1 / 30) return;
+
+      seekingRef.current = true;
+      if (typeof video.fastSeek === "function") {
+        video.fastSeek(target);
+        // fastSeek does not reliably emit "seeked" in every engine.
+        seekingRef.current = false;
+      } else {
+        video.currentTime = target;
+      }
+    };
+
+    frame = requestAnimationFrame(tick);
+
+    return () => {
+      cancelAnimationFrame(frame);
+      video.removeEventListener("seeked", onSeeked);
+    };
+  }, [ready]);
 
   return (
     <section
@@ -127,7 +184,7 @@ export default function AssemblyScroll() {
           }`}
           muted
           playsInline
-          preload="none"
+          preload="auto"
         >
           {shouldLoad && (
             <source src="/media/assembly.mp4" type="video/mp4" />
